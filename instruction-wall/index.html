@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Instruction Wall</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { display: grid; grid-template: 1fr 1fr / 1fr 1fr; gap: 2px; font-family: "Segoe UI", sans-serif; }
+  body.idle { cursor: none; }
+  .cell { position: relative; background: #000; min-width: 0; min-height: 0; }
+  video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .label {
+    position: absolute; top: 12px; left: 12px; padding: 4px 18px;
+    font-weight: 700; font-size: clamp(20px, 2.8vw, 45px); line-height: 1.2;
+    color: #fff; background: rgba(0,0,0,.6); border-radius: 8px; pointer-events: none;
+  }
+  .cell.paused .label::after { content: " ⏸"; }
+  .cell.sound .label::after { content: " 🔊"; }
+  .cell.paused.sound .label::after { content: " ⏸🔊"; }
+</style>
+</head>
+<body>
+<template id="tpl">
+  <div class="cell">
+    <video muted loop autoplay playsinline></video>
+    <div class="label"></div>
+  </div>
+</template>
+<script>
+// 칸 순서: 좌상(북서)=PDQ 1, 우상(북동)=PDQ 2, 좌하(남서)=PDQ 3, 우하(남동)=PDQ 4
+const players = [1, 2, 3, 4].map(n => {
+  const cell = document.getElementById("tpl").content.firstElementChild.cloneNode(true);
+  const v = cell.querySelector("video");
+  v.src = `videos/pdq${n}.mp4`;
+  cell.querySelector(".label").textContent = `PDQ ${n}`;
+  document.body.append(cell);
+  return { cell, v, userPaused: false, last: -1 };
+});
+
+const play = p => p.v.play().catch(() => {});
+const sync = p => {
+  p.cell.classList.toggle("paused", p.userPaused);
+  p.cell.classList.toggle("sound", !p.v.muted);
+};
+const restart = p => { p.userPaused = false; p.v.currentTime = 0; play(p); sync(p); };
+const togglePause = p => { p.userPaused = !p.userPaused; p.userPaused ? p.v.pause() : play(p); sync(p); };
+const toggleSound = p => { p.v.muted = !p.v.muted; sync(p); };
+
+players.forEach(p => {
+  // 오류 시 자동 재로드
+  p.v.addEventListener("error", () => setTimeout(() => { p.v.load(); if (!p.userPaused) play(p); }, 3000));
+});
+
+// 감시: 사용자가 멈춘 게 아닌데 정지/멈춤이면 다시 로드
+setInterval(() => players.forEach(p => {
+  if (!p.userPaused) {
+    if (p.v.paused) play(p);
+    else if (p.v.currentTime === p.last) { p.v.load(); play(p); }
+  }
+  p.last = p.v.currentTime;
+}), 5000);
+
+// 커서/버튼 숨김 (3초 무동작)
+let t;
+const wake = () => { document.body.classList.remove("idle"); clearTimeout(t); t = setTimeout(() => document.body.classList.add("idle"), 3000); };
+addEventListener("mousemove", wake); wake();
+
+addEventListener("keydown", e => {
+  const k = e.key.toLowerCase();
+  if (k === "r") players.forEach(restart);
+  else if (k === " ") { e.preventDefault(); const all = players.every(p => p.userPaused); players.forEach(p => { if (p.userPaused === all) togglePause(p); }); }
+  else if (k === "f") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  else if ("1234".includes(k) && k) toggleSound(players[+k - 1]);
+});
+</script>
+</body>
+</html>
